@@ -5,7 +5,7 @@ use sha2::{Digest, Sha256};
 
 use crate::error::{PayloadError, QrTextError};
 use crate::payload::{Payload, FLAG_REGISTRY, PAYLOAD_VERSION};
-use crate::qrtext::{from_qr_text, QR_PREFIX};
+use crate::qrtext::{from_qr_text, trim_qr_text, QR_PREFIX};
 use crate::sign::signed_message;
 use crate::trust::TrustStore;
 
@@ -70,6 +70,7 @@ pub fn verify(
     trust: &TrustStore,
     registry_status: Option<RegistryStatus>,
 ) -> Verification {
+    let qr_text = trim_qr_text(qr_text);
     if !qr_text.starts_with(QR_PREFIX) {
         return Verification {
             code: ResultCode::Malformed,
@@ -250,6 +251,7 @@ mod tests {
     use crate::trust::TrustStore;
     use base64::engine::general_purpose::URL_SAFE_NO_PAD;
     use base64::Engine;
+    use time::OffsetDateTime;
 
     fn test_trust(sk: &ed25519_dalek::SigningKey) -> TrustStore {
         let vk = sk.verifying_key();
@@ -318,5 +320,119 @@ mod tests {
         let qr = sample_qr(&sk, true);
         let v = verify(&qr, None, &trust, None);
         assert_eq!(v.code, ResultCode::ValidClaimsOnly);
+    }
+
+    #[test]
+    fn key_valid_at_valid_from_boundary() {
+        use time::format_description::well_known::Rfc3339;
+        let sk = test_signing_key_for_tests();
+        let vk = sk.verifying_key();
+        let kid = key_id(&vk);
+        let pk_b64 = URL_SAFE_NO_PAD.encode(vk.as_bytes());
+        let key_id_hex = hex::encode(kid);
+        let valid_from = "2026-01-15T00:00:00Z";
+        let json = format!(
+            r#"{{
+  "format": "sealim-trust",
+  "version": 1,
+  "updated_at": "2026-01-01T00:00:00Z",
+  "issuers": [{{
+    "name": "University of Waghi",
+    "key_id": "{key_id_hex}",
+    "public_key": "{pk_b64}",
+    "valid_from": "{valid_from}",
+    "valid_until": null
+  }}]
+}}"#
+        );
+        let trust = TrustStore::from_file_json(&json).unwrap();
+        let issued_at = OffsetDateTime::parse(valid_from, &Rfc3339)
+            .unwrap()
+            .unix_timestamp() as u64;
+        let flags = 0;
+        let payload = seal(
+            &sk,
+            Some(FILE),
+            None,
+            ClaimsBuilder::new().build().unwrap(),
+            DOC_ID,
+            issued_at,
+            flags,
+        )
+        .unwrap();
+        let qr = to_qr_text(&payload).unwrap();
+        let v = verify(&qr, Some(FILE), &trust, None);
+        assert_eq!(v.code, ResultCode::Valid);
+    }
+
+    #[test]
+    fn key_expired_at_valid_until() {
+        use time::format_description::well_known::Rfc3339;
+        let sk = test_signing_key_for_tests();
+        let vk = sk.verifying_key();
+        let kid = key_id(&vk);
+        let pk_b64 = URL_SAFE_NO_PAD.encode(vk.as_bytes());
+        let key_id_hex = hex::encode(kid);
+        let valid_until = "2025-06-01T00:00:00Z";
+        let json = format!(
+            r#"{{
+  "format": "sealim-trust",
+  "version": 1,
+  "updated_at": "2026-01-01T00:00:00Z",
+  "issuers": [{{
+    "name": "University of Waghi",
+    "key_id": "{key_id_hex}",
+    "public_key": "{pk_b64}",
+    "valid_from": "2020-01-01T00:00:00Z",
+    "valid_until": "{valid_until}"
+  }}]
+}}"#
+        );
+        let trust = TrustStore::from_file_json(&json).unwrap();
+        let issued_at = (OffsetDateTime::parse(valid_until, &Rfc3339)
+            .unwrap()
+            .unix_timestamp()
+            + 86_400) as u64;
+        let payload = seal(
+            &sk,
+            Some(FILE),
+            None,
+            ClaimsBuilder::new().build().unwrap(),
+            DOC_ID,
+            issued_at,
+            0,
+        )
+        .unwrap();
+        let qr = to_qr_text(&payload).unwrap();
+        let v = verify(&qr, Some(FILE), &trust, None);
+        assert_eq!(v.code, ResultCode::KeyNotValidAtIssue);
+    }
+
+    #[test]
+    fn unicode_claims_verify() {
+        let sk = test_signing_key_for_tests();
+        let trust = test_trust(&sk);
+        let mut b = ClaimsBuilder::new();
+        b.insert("n", "Möng").unwrap();
+        let payload = seal(
+            &sk,
+            Some(FILE),
+            None,
+            b.build().unwrap(),
+            DOC_ID,
+            ISSUED_AT,
+            FLAG_CLAIMS_PRESENT,
+        )
+        .unwrap();
+        let qr = to_qr_text(&payload).unwrap();
+        let v = verify(&qr, None, &trust, None);
+        assert_eq!(v.code, ResultCode::ValidClaimsOnly);
+        assert_eq!(
+            v.claims
+                .iter()
+                .find(|(k, _)| k == "n")
+                .map(|(_, v)| v.as_str()),
+            Some("Möng")
+        );
     }
 }
