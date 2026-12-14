@@ -19,10 +19,12 @@ import (
 const maxBody = 16 * 1024
 
 type Server struct {
-	Store       *store.Store
-	Trust       *trust.Store
-	RegistryKey ed25519.PrivateKey
-	Auth        *auth.Verifier
+	Store        *store.Store
+	Trust        *trust.Store
+	RegistryKey  ed25519.PrivateKey
+	Auth         *auth.Verifier
+	WriteLimiter *WriteLimiter
+	TrustedProxy bool
 }
 
 func New(st *store.Store, tr *trust.Store, regKey ed25519.PrivateKey, clock auth.Clock) *Server {
@@ -41,11 +43,16 @@ func New(st *store.Store, tr *trust.Store, regKey ed25519.PrivateKey, clock auth
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", s.healthz)
+	mux.HandleFunc("/version", s.versionInfo)
+	mux.HandleFunc("/v1/stats", s.stats)
 	mux.HandleFunc("/v1/issuers", s.issuers)
 	mux.HandleFunc("/v1/documents", s.documentsRoot)
 	mux.HandleFunc("/v1/revocations", s.revocations)
 	mux.HandleFunc("/v1/documents/", s.documentsSub)
-	return withCORS(mux)
+	var h http.Handler = mux
+	h = withWriteRateLimit(h, s.WriteLimiter, s.TrustedProxy)
+	h = withRequestLog(h)
+	return withCORS(h)
 }
 
 func (s *Server) healthz(w http.ResponseWriter, r *http.Request) {
@@ -68,7 +75,13 @@ func (s *Server) issuers(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) documentsRoot(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
+	switch r.Method {
+	case http.MethodGet:
+		s.listDocuments(w, r)
+		return
+	case http.MethodPost:
+		break
+	default:
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
@@ -182,7 +195,7 @@ func (e *statusError) Error() string { return e.msg }
 func statusJSON(w http.ResponseWriter, code int, d *store.Document) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(code)
-	_ = json.NewEncoder(w).Encode(documentStatus(d))
+	_ = json.NewEncoder(w).Encode(documentStatus(*d))
 }
 
 type documentStatusJSON struct {
@@ -190,17 +203,23 @@ type documentStatusJSON struct {
 	Status       string  `json:"status"`
 	Reason       *string `json:"reason"`
 	SupersededBy *string `json:"superseded_by"`
+	ExpiresAt    *string `json:"expires_at"`
 	UpdatedAt    string  `json:"updated_at"`
 }
 
-func documentStatus(d *store.Document) documentStatusJSON {
-	return documentStatusJSON{
+func documentStatus(d store.Document) documentStatusJSON {
+	out := documentStatusJSON{
 		DocID:        d.DocID,
 		Status:       d.Status,
 		Reason:       d.Reason,
 		SupersededBy: d.SupersededBy,
 		UpdatedAt:    d.UpdatedAt.UTC().Format(time.RFC3339),
 	}
+	if d.ExpiresAt != nil {
+		s := d.ExpiresAt.UTC().Format(time.RFC3339)
+		out.ExpiresAt = &s
+	}
+	return out
 }
 
 func (s *Server) getDocument(w http.ResponseWriter, ctx context.Context, docID string) {
