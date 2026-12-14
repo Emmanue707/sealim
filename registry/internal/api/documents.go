@@ -14,10 +14,11 @@ import (
 )
 
 type registerRequest struct {
-	DocID    string `json:"doc_id"`
-	DocHash  string `json:"doc_hash"`
-	KeyID    string `json:"key_id"`
-	IssuedAt int64  `json:"issued_at"`
+	DocID     string `json:"doc_id"`
+	DocHash   string `json:"doc_hash"`
+	KeyID     string `json:"key_id"`
+	IssuedAt  int64  `json:"issued_at"`
+	ExpiresAt *int64 `json:"expires_at,omitempty"`
 }
 
 var allowedReasons = map[string]struct{}{
@@ -44,6 +45,14 @@ func (s *Server) handleRegister(w http.ResponseWriter, ctx context.Context, iss 
 	if !auth.IssuedAtReasonable(req.IssuedAt, now) {
 		return &statusError{http.StatusBadRequest, "invalid issued_at"}
 	}
+	var expiresAt *time.Time
+	if req.ExpiresAt != nil {
+		if *req.ExpiresAt <= req.IssuedAt {
+			return &statusError{http.StatusBadRequest, "invalid expires_at"}
+		}
+		t := time.Unix(*req.ExpiresAt, 0).UTC()
+		expiresAt = &t
+	}
 	issueTime := time.Unix(req.IssuedAt, 0).UTC()
 	if !s.Trust.KeyValidAtIssue(iss, issueTime) {
 		return &statusError{http.StatusBadRequest, "issued_at outside key validity"}
@@ -54,7 +63,8 @@ func (s *Server) handleRegister(w http.ResponseWriter, ctx context.Context, iss 
 		return err
 	}
 	if existing != nil {
-		if existing.DocHash == hashLower && existing.KeyID == keyLower && existing.IssuedAt == req.IssuedAt {
+		if existing.DocHash == hashLower && existing.KeyID == keyLower && existing.IssuedAt == req.IssuedAt &&
+			expiresAtEqual(existing.ExpiresAt, expiresAt) {
 			statusJSON(w, http.StatusOK, existing)
 			return nil
 		}
@@ -67,6 +77,7 @@ func (s *Server) handleRegister(w http.ResponseWriter, ctx context.Context, iss 
 		KeyID:     keyLower,
 		IssuedAt:  req.IssuedAt,
 		Status:    "valid",
+		ExpiresAt: expiresAt,
 		UpdatedAt: now,
 	}
 	if err := s.Store.InsertDocument(ctx, d); err != nil {
@@ -180,4 +191,14 @@ func (s *Server) handleSupersede(w http.ResponseWriter, ctx context.Context, iss
 	case "revoked":
 		writeError(w, http.StatusConflict, "conflict")
 	}
+}
+
+func expiresAtEqual(a, b *time.Time) bool {
+	if a == nil && b == nil {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	return a.UTC().Equal(b.UTC())
 }

@@ -3,13 +3,16 @@ package config
 import (
 	"flag"
 	"os"
+	"strconv"
 )
 
 type Config struct {
-	Addr      string
-	DBPath    string
-	TrustFile string
-	KeyFile   string
+	Addr               string
+	DBPath             string
+	TrustFile          string
+	KeyFile            string
+	WriteRatePerMinute int
+	TrustedProxy       bool
 }
 
 func Default() Config {
@@ -34,6 +37,10 @@ func Load() Config {
 	if v := os.Getenv("SEALIM_REGISTRY_KEY"); v != "" {
 		cfg.KeyFile = v
 	}
+	if v := os.Getenv("SEALIM_TRUSTED_PROXY"); v != "" {
+		cfg.TrustedProxy = true
+	}
+	cfg.WriteRatePerMinute = parseWriteRate(os.Getenv("SEALIM_WRITE_RATE_LIMIT"))
 
 	addr := flag.String("addr", "", "listen address (overrides SEALIM_REGISTRY_ADDR)")
 	db := flag.String("db", "", "SQLite database path (overrides SEALIM_DB)")
@@ -54,4 +61,15 @@ func Load() Config {
 		cfg.KeyFile = *key
 	}
 	return cfg
+}
+
+func parseWriteRate(raw string) int {
+	if raw == "" {
+		return 60
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || n < 0 {
+		return 60
+	}
+	return n
 }
