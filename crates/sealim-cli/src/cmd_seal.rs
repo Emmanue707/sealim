@@ -85,7 +85,7 @@ pub fn run(opts: SealOptions) -> Result<(), CliError> {
     Ok(())
 }
 
-fn parse_or_random_doc_id(hex_str: Option<&str>) -> Result<[u8; 16], CliError> {
+pub(crate) fn parse_or_random_doc_id(hex_str: Option<&str>) -> Result<[u8; 16], CliError> {
     match hex_str {
         Some(s) => {
             if s.len() != 32 || !s.chars().all(|c| c.is_ascii_hexdigit()) {
