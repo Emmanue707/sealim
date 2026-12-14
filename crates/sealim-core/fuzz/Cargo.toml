@@ -31,3 +31,17 @@ path = "fuzz_targets/parse_claims.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "verify_qr"
+path = "fuzz_targets/verify_qr.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "parse_trust"
+path = "fuzz_targets/parse_trust.rs"
+test = false
+doc = false
+bench = false
