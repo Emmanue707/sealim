@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"log"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
@@ -18,6 +19,8 @@ import (
 )
 
 func main() {
+	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo})))
+
 	cfg := config.Load()
 	if cfg.TrustFile == "" || cfg.KeyFile == "" {
 		log.Fatal("SEALIM_TRUST_FILE and SEALIM_REGISTRY_KEY are required")
@@ -44,6 +47,10 @@ func main() {
 	defer st.Close()
 
 	srv := api.New(st, tr, regKey, auth.RealClock{})
+	if cfg.WriteRatePerMinute > 0 {
+		srv.WriteLimiter = api.NewWriteLimiter(cfg.WriteRatePerMinute)
+	}
+	srv.TrustedProxy = cfg.TrustedProxy
 	httpSrv := &http.Server{
 		Addr:              cfg.Addr,
 		Handler:           srv.Handler(),
@@ -55,7 +62,7 @@ func main() {
 	}
 
 	go func() {
-		log.Printf("sealim-registry listening on %s", cfg.Addr)
+		slog.Info("listening", "addr", cfg.Addr)
 		if err := httpSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			log.Fatal(err)
 		}
