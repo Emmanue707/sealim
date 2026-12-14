@@ -18,7 +18,7 @@ pub use payload::{
     Payload, FIXED_HEADER_LEN, FLAG_CLAIMS_PRESENT, FLAG_REGISTRY, PAYLOAD_MAX_LEN,
     PAYLOAD_MIN_LEN, PAYLOAD_VERSION, SIGNATURE_LEN,
 };
-pub use qrtext::{from_qr_text, to_qr_text, QR_PREFIX};
+pub use qrtext::{from_qr_text, to_qr_text, trim_qr_text, QR_PREFIX};
 pub use request::{request_message, sign_request};
 pub use sign::{key_id, seal, signed_message, test_signing_key_for_tests, SIGNING_CONTEXT};
 #[cfg(feature = "trust")]
@@ -72,6 +72,31 @@ mod proptests {
             let bytes = claims.encode_canonical().unwrap();
             let parsed = Claims::parse(&bytes).unwrap();
             prop_assert_eq!(claims, parsed);
+        }
+
+        #[test]
+        fn seal_qr_roundtrip(claims_flag in proptest::bool::ANY) {
+            let sk = test_signing_key_for_tests();
+            let mut b = ClaimsBuilder::new();
+            if claims_flag {
+                b.insert("d", "2026-01-01").unwrap();
+                b.insert("n", "Jane").unwrap();
+            }
+            let flags = if claims_flag { FLAG_CLAIMS_PRESENT } else { 0 };
+            let doc = b"property test document";
+            let payload = seal(
+                &sk,
+                Some(doc),
+                None,
+                b.build().unwrap(),
+                [0x42; 16],
+                1_735_689_600,
+                flags,
+            ).unwrap();
+            let qr = to_qr_text(&payload).unwrap();
+            let again = from_qr_text(&qr).unwrap();
+            prop_assert_eq!(again.doc_hash, payload.doc_hash);
+            prop_assert_eq!(again.signature, payload.signature);
         }
     }
 }
