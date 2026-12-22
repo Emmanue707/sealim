@@ -16,7 +16,7 @@ sealim-core = { path = "../sealim-core", features = ["trust", "keygen"] }
 clap = { version = "4.5", features = ["derive", "env"] }
 clap_complete = "4.5"
 age = { version = "0.13", features = ["armor"] }
-argon2 = "0.5"
+argon2 = "0.6"
 qrcode = "0.14"
 image = { version = "0.25", default-features = false, features = ["png"] }
 rqrr = "0.11"
