@@ -7,15 +7,21 @@ use time::OffsetDateTime;
 use crate::exit::CliError;
 
 pub fn rfc3339_now() -> String {
-    let now = OffsetDateTime::now_utc();
+    format_unix_rfc3339(OffsetDateTime::now_utc().unix_timestamp())
+}
+
+pub fn format_unix_rfc3339(secs: i64) -> String {
+    let Ok(dt) = OffsetDateTime::from_unix_timestamp(secs) else {
+        return secs.to_string();
+    };
     format!(
         "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z",
-        now.year(),
-        u8::from(now.month()),
-        now.day(),
-        now.hour(),
-        now.minute(),
-        now.second(),
+        dt.year(),
+        u8::from(dt.month()),
+        dt.day(),
+        dt.hour(),
+        dt.minute(),
+        dt.second(),
     )
 }
 

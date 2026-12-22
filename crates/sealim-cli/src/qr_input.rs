@@ -17,7 +17,7 @@ pub fn load_qr_text(
     }
 
     match (qr, qr_file, image) {
-        (Some(text), None, None) => Ok(text.to_string()),
+        (Some(text), None, None) => Ok(sealim_core::trim_qr_text(text).to_string()),
         (None, Some(path), None) => fs::read_to_string(path)
             .map(|s| s.trim().to_string())
             .map_err(|e| CliError::io(format!("cannot read {}: {e}", path.display()))),

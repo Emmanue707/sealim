@@ -2,6 +2,7 @@ use sealim_core::{from_qr_text, ResultCode, PAYLOAD_VERSION};
 use sealim_core::{PayloadError, QrTextError};
 
 pub fn decode_result_code(qr_text: &str) -> Result<(), ResultCode> {
+    let qr_text = sealim_core::trim_qr_text(qr_text);
     if !qr_text.starts_with(sealim_core::QR_PREFIX) {
         return Err(ResultCode::Malformed);
     }

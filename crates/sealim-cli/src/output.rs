@@ -1,22 +1,28 @@
 use std::io::{self, Write};
 
 use sealim_core::{ResultCode, Verification};
-use time::OffsetDateTime;
 
 use crate::exit::CliError;
+use crate::trustout;
 
-fn format_issued_at_utc(secs: u64) -> String {
-    let Ok(dt) = OffsetDateTime::from_unix_timestamp(secs as i64) else {
-        return format!("{secs} (invalid unix time)");
-    };
-    format!(
-        "{:04}-{:02}-{:02} {:02}:{:02} UTC",
-        dt.year(),
-        u8::from(dt.month()),
-        dt.day(),
-        dt.hour(),
-        dt.minute(),
-    )
+pub fn format_issued_at_rfc3339(secs: u64) -> String {
+    trustout::format_unix_rfc3339(secs as i64)
+}
+
+fn describe_flags(flags: u8) -> String {
+    use sealim_core::{FLAG_CLAIMS_PRESENT, FLAG_REGISTRY};
+    let mut parts = Vec::new();
+    if flags & FLAG_CLAIMS_PRESENT != 0 {
+        parts.push("visible_claims");
+    }
+    if flags & FLAG_REGISTRY != 0 {
+        parts.push("registry");
+    }
+    if parts.is_empty() {
+        "none".to_string()
+    } else {
+        parts.join(", ")
+    }
 }
 
 pub fn print_verification(v: &Verification, json: bool) -> Result<(), CliError> {
@@ -94,22 +100,55 @@ fn print_verification_json(v: &Verification) -> Result<(), CliError> {
     Ok(())
 }
 
-pub fn print_inspection(payload: &sealim_core::Payload, json: bool) -> Result<(), CliError> {
+pub fn print_inspection(
+    payload: &sealim_core::Payload,
+    trust_issuer: Option<&sealim_core::IssuerEntry>,
+    json: bool,
+) -> Result<(), CliError> {
     if json {
-        print_inspect_json(payload)
+        print_inspect_json(payload, trust_issuer)
     } else {
-        print_inspect_text(payload)
+        print_inspect_text(payload, trust_issuer)
     }
 }
 
-fn print_inspect_text(p: &sealim_core::Payload) -> Result<(), CliError> {
+fn print_inspect_text(
+    p: &sealim_core::Payload,
+    trust_issuer: Option<&sealim_core::IssuerEntry>,
+) -> Result<(), CliError> {
     let mut out = io::stdout();
     writeln!(out, "version: {}", p.version).map_err(|e| CliError::io(e.to_string()))?;
-    writeln!(out, "flags: 0x{:02x}", p.flags).map_err(|e| CliError::io(e.to_string()))?;
+    writeln!(
+        out,
+        "flags: 0x{:02x} ({})",
+        p.flags,
+        describe_flags(p.flags)
+    )
+    .map_err(|e| CliError::io(e.to_string()))?;
     writeln!(out, "key_id: {}", hex::encode(p.key_id)).map_err(|e| CliError::io(e.to_string()))?;
     writeln!(out, "doc_id: {}", hex::encode(p.doc_id)).map_err(|e| CliError::io(e.to_string()))?;
-    writeln!(out, "issued_at: {}", format_issued_at_utc(p.issued_at))
+    writeln!(out, "issued_at: {}", format_issued_at_rfc3339(p.issued_at))
         .map_err(|e| CliError::io(e.to_string()))?;
+    if let Some(entry) = trust_issuer {
+        writeln!(out, "issuer: {}", entry.name).map_err(|e| CliError::io(e.to_string()))?;
+        writeln!(
+            out,
+            "key_valid_from: {}",
+            format_issued_at_rfc3339(entry.valid_from as u64)
+        )
+        .map_err(|e| CliError::io(e.to_string()))?;
+        match entry.valid_until {
+            Some(u) => writeln!(
+                out,
+                "key_valid_until: {}",
+                format_issued_at_rfc3339(u as u64)
+            )
+            .map_err(|e| CliError::io(e.to_string()))?,
+            None => {
+                writeln!(out, "key_valid_until: open").map_err(|e| CliError::io(e.to_string()))?
+            }
+        }
+    }
     writeln!(out, "doc_hash: {}", hex::encode(p.doc_hash))
         .map_err(|e| CliError::io(e.to_string()))?;
     writeln!(out, "signature: {}", hex::encode(p.signature))
@@ -120,7 +159,10 @@ fn print_inspect_text(p: &sealim_core::Payload) -> Result<(), CliError> {
     Ok(())
 }
 
-fn print_inspect_json(p: &sealim_core::Payload) -> Result<(), CliError> {
+fn print_inspect_json(
+    p: &sealim_core::Payload,
+    trust_issuer: Option<&sealim_core::IssuerEntry>,
+) -> Result<(), CliError> {
     use serde_json::json;
     let claims: Vec<[String; 2]> = p
         .claims
@@ -128,15 +170,24 @@ fn print_inspect_json(p: &sealim_core::Payload) -> Result<(), CliError> {
         .into_iter()
         .map(|(k, v)| [k.to_string(), v.to_string()])
         .collect();
+    let trust_meta = trust_issuer.map(|e| {
+        json!({
+            "issuer": e.name,
+            "valid_from": format_issued_at_rfc3339(e.valid_from as u64),
+            "valid_until": e.valid_until.map(|u| format_issued_at_rfc3339(u as u64)),
+        })
+    });
     let obj = json!({
         "version": p.version,
         "flags": p.flags,
+        "flags_description": describe_flags(p.flags),
         "key_id": hex::encode(p.key_id),
         "doc_id": hex::encode(p.doc_id),
-        "issued_at": p.issued_at,
+        "issued_at": format_issued_at_rfc3339(p.issued_at),
         "doc_hash": hex::encode(p.doc_hash),
         "signature": hex::encode(p.signature),
         "claims": claims,
+        "trust": trust_meta,
     });
     let mut out = io::stdout();
     writeln!(out, "{}", serde_json::to_string(&obj).unwrap())

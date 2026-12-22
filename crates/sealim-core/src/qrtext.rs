@@ -7,6 +7,11 @@ use crate::payload::Payload;
 
 pub const QR_PREFIX: &str = "SL1:";
 
+/// Trim surrounding whitespace from pasted or file-copied QR text.
+pub fn trim_qr_text(text: &str) -> &str {
+    text.trim()
+}
+
 pub fn to_qr_text(payload: &Payload) -> Result<String, PayloadError> {
     let bytes = payload.to_bytes()?;
     let encoded = base45::encode(&bytes);
@@ -14,15 +19,29 @@ pub fn to_qr_text(payload: &Payload) -> Result<String, PayloadError> {
 }
 
 pub fn from_qr_text(text: &str) -> Result<Payload, QrTextError> {
+    let text = trim_qr_text(text);
     if !text.starts_with(QR_PREFIX) {
         return Err(QrTextError::BadPrefix);
     }
-    let b45 = &text[QR_PREFIX.len()..];
+    let b45 = trim_qr_text(&text[QR_PREFIX.len()..]);
+    if b45.is_empty() {
+        return Err(QrTextError::Empty);
+    }
+    if !b45.chars().all(base45_char) {
+        return Err(QrTextError::BadBase45);
+    }
     let bytes = decode(b45).map_err(|_| QrTextError::BadBase45)?;
     if bytes.is_empty() {
         return Err(QrTextError::Empty);
     }
+    if base45::encode(&bytes) != b45 {
+        return Err(QrTextError::BadBase45);
+    }
     Payload::from_bytes(&bytes).map_err(QrTextError::from)
+}
+
+fn base45_char(c: char) -> bool {
+    matches!(c, '0'..='9' | 'A'..='Z' | ' ' | '$' | '%' | '*' | '+' | '-' | '.' | '/' | ':')
 }
 
 #[cfg(test)]
@@ -56,5 +75,47 @@ mod tests {
         assert!(qr.starts_with(QR_PREFIX));
         let decoded = from_qr_text(&qr).unwrap();
         assert_eq!(decoded.doc_hash, payload.doc_hash);
+    }
+
+    #[test]
+    fn trims_surrounding_whitespace() {
+        let sk = test_signing_key_for_tests();
+        let payload = seal(
+            &sk,
+            Some(b"x"),
+            None,
+            ClaimsBuilder::new().build().unwrap(),
+            [0u8; 16],
+            1,
+            0,
+        )
+        .unwrap();
+        let qr = to_qr_text(&payload).unwrap();
+        let padded = format!("\n {qr} \r\n");
+        let decoded = from_qr_text(&padded).unwrap();
+        assert_eq!(decoded.doc_hash, payload.doc_hash);
+    }
+
+    #[test]
+    fn rejects_lowercase_prefix() {
+        assert_eq!(from_qr_text("sl1:ABC"), Err(QrTextError::BadPrefix));
+    }
+
+    #[test]
+    fn rejects_trailing_base45_garbage() {
+        let sk = test_signing_key_for_tests();
+        let payload = seal(
+            &sk,
+            Some(b"x"),
+            None,
+            ClaimsBuilder::new().build().unwrap(),
+            [1u8; 16],
+            1,
+            0,
+        )
+        .unwrap();
+        let mut qr = to_qr_text(&payload).unwrap();
+        qr.push('0');
+        assert_eq!(from_qr_text(&qr), Err(QrTextError::BadBase45));
     }
 }
