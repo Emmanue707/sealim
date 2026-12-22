@@ -19,7 +19,7 @@ age = { version = "0.13", features = ["armor"] }
 argon2 = "0.5"
 qrcode = "0.14"
 image = { version = "0.25", default-features = false, features = ["png"] }
-rqrr = "0.8"
+rqrr = "0.11"
 rpassword = "7.3"
 zeroize = "1.8"
 getrandom = "0.2"
