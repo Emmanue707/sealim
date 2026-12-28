@@ -105,10 +105,25 @@ function registryBaseFromQuery() {
 }
 
 async function fetchRegistryStatus(baseUrl, docIdHex) {
+  let parsed;
+  try {
+    parsed = new URL(baseUrl);
+  } catch {
+    return "unreachable";
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    return "unreachable";
+  }
   const base = baseUrl.replace(/\/+$/, "");
   const url = `${base}/v1/documents/${docIdHex}`;
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 10_000);
   try {
-    const resp = await fetch(url, { method: "GET", cache: "no-store" });
+    const resp = await fetch(url, {
+      method: "GET",
+      cache: "no-store",
+      signal: controller.signal,
+    });
     if (!resp.ok) {
       return "unreachable";
     }
@@ -120,6 +135,8 @@ async function fetchRegistryStatus(baseUrl, docIdHex) {
     return "unreachable";
   } catch {
     return "unreachable";
+  } finally {
+    clearTimeout(timeoutId);
   }
 }
 
