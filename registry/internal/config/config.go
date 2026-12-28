@@ -4,6 +4,7 @@ import (
 	"flag"
 	"os"
 	"strconv"
+	"strings"
 )
 
 type Config struct {
@@ -37,9 +38,7 @@ func Load() Config {
 	if v := os.Getenv("SEALIM_REGISTRY_KEY"); v != "" {
 		cfg.KeyFile = v
 	}
-	if v := os.Getenv("SEALIM_TRUSTED_PROXY"); v != "" {
-		cfg.TrustedProxy = true
-	}
+	cfg.TrustedProxy = parseTrustedProxy(os.Getenv("SEALIM_TRUSTED_PROXY"))
 	cfg.WriteRatePerMinute = parseWriteRate(os.Getenv("SEALIM_WRITE_RATE_LIMIT"))
 
 	addr := flag.String("addr", "", "listen address (overrides SEALIM_REGISTRY_ADDR)")
@@ -61,6 +60,15 @@ func Load() Config {
 		cfg.KeyFile = *key
 	}
 	return cfg
+}
+
+func parseTrustedProxy(raw string) bool {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "true", "1", "yes":
+		return true
+	default:
+		return false
+	}
 }
 
 func parseWriteRate(raw string) int {
