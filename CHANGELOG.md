@@ -5,6 +5,14 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.2] - 2026-12-28
+
+### Fixed
+
+- **Core** — Trust file parsing uses owned strings so JSON escapes in issuer names decode correctly; key validity checks reject `issued_at` values that do not fit in `i64`.
+- **Registry** — Rate limiter evicts idle buckets and caps map size; trusted-proxy client IP prefers `X-Real-IP` and the rightmost `X-Forwarded-For` hop; `SEALIM_TRUSTED_PROXY` parses common false/true strings.
+- **Web verifier** — Dark-mode skip link contrast; registry fetch validates URL scheme and times out after 10 seconds.
+
 ## [0.1.1] - 2026-12-15
 
 ### Added
@@ -38,5 +46,6 @@ This release is early work in progress. It has not been independently audited an
 
 Project site and hosted verifier: [https://sealim.waghitech.com](https://sealim.waghitech.com).
 
+[0.1.2]: https://github.com/Emmanue707/sealim/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/Emmanue707/sealim/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/Emmanue707/sealim/releases/tag/v0.1.0

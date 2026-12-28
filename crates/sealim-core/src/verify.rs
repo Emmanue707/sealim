@@ -220,11 +220,14 @@ fn verify_signature(payload: &Payload, key: &ed25519_dalek::VerifyingKey) -> boo
 }
 
 fn key_valid_at_issue(issued_at: u64, valid_from: i64, valid_until: Option<i64>) -> bool {
-    if (issued_at as i64) < valid_from {
+    let Ok(issued_at) = i64::try_from(issued_at) else {
+        return false;
+    };
+    if issued_at < valid_from {
         return false;
     }
     if let Some(until) = valid_until {
-        if (issued_at as i64) > until {
+        if issued_at > until {
             return false;
         }
     }
@@ -406,6 +409,11 @@ mod tests {
         let qr = to_qr_text(&payload).unwrap();
         let v = verify(&qr, Some(FILE), &trust, None);
         assert_eq!(v.code, ResultCode::KeyNotValidAtIssue);
+    }
+
+    #[test]
+    fn key_valid_at_issue_rejects_u64_max() {
+        assert!(!key_valid_at_issue(u64::MAX, 0, None));
     }
 
     #[test]

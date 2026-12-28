@@ -24,8 +24,8 @@ func TestTrustedProxyClientIP(t *testing.T) {
 	}
 
 	req2 := httptest.NewRequest(http.MethodPost, "/v1/documents", nil)
-	req2.RemoteAddr = "10.0.0.1:1234"
-	req2.Header.Set("X-Forwarded-For", "203.0.113.11, 10.0.0.1")
+	req2.RemoteAddr = "10.0.0.2:1234"
+	req2.Header.Set("X-Forwarded-For", "203.0.113.11, 198.51.100.5")
 	rec2 := httptest.NewRecorder()
 	h.ServeHTTP(rec2, req2)
 	if rec2.Code != http.StatusOK {

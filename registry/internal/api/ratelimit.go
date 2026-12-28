@@ -8,11 +8,18 @@ import (
 	"time"
 )
 
+const (
+	bucketMaxEntries  = 10_000
+	bucketIdleTimeout = 10 * time.Minute
+	bucketSweepEvery  = 64
+)
+
 type WriteLimiter struct {
-	mu      sync.Mutex
-	buckets map[string]*tokenBucket
-	rate    float64
-	burst   float64
+	mu         sync.Mutex
+	buckets    map[string]*tokenBucket
+	rate       float64
+	burst      float64
+	allowCount uint64
 }
 
 type tokenBucket struct {
@@ -38,8 +45,15 @@ func (l *WriteLimiter) allow(key string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
+	l.allowCount++
+	if l.allowCount%bucketSweepEvery == 0 || len(l.buckets) >= bucketMaxEntries {
+		l.sweepStaleLocked(now)
+	}
+
 	b, ok := l.buckets[key]
 	if !ok {
+		l.sweepStaleLocked(now)
+		l.evictForCapLocked(now)
 		l.buckets[key] = &tokenBucket{tokens: l.burst - 1, last: now}
 		return true
 	}
@@ -54,6 +68,37 @@ func (l *WriteLimiter) allow(key string) bool {
 	}
 	b.tokens--
 	return true
+}
+
+func (l *WriteLimiter) sweepStaleLocked(now time.Time) {
+	for k, b := range l.buckets {
+		if now.Sub(b.last) > bucketIdleTimeout {
+			delete(l.buckets, k)
+		}
+	}
+}
+
+func (l *WriteLimiter) evictForCapLocked(now time.Time) {
+	if len(l.buckets) < bucketMaxEntries {
+		return
+	}
+	l.sweepStaleLocked(now)
+	if len(l.buckets) < bucketMaxEntries {
+		return
+	}
+	var oldestKey string
+	var oldestTime time.Time
+	first := true
+	for k, b := range l.buckets {
+		if first || b.last.Before(oldestTime) {
+			oldestKey = k
+			oldestTime = b.last
+			first = false
+		}
+	}
+	if oldestKey != "" {
+		delete(l.buckets, oldestKey)
+	}
 }
 
 func withWriteRateLimit(next http.Handler, limiter *WriteLimiter, trustedProxy bool) http.Handler {
@@ -88,9 +133,16 @@ func isWriteRoute(r *http.Request) bool {
 
 func clientIP(r *http.Request, trustedProxy bool) string {
 	if trustedProxy {
+		if real := strings.TrimSpace(r.Header.Get("X-Real-IP")); real != "" {
+			return real
+		}
 		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
 			parts := strings.Split(xff, ",")
-			return strings.TrimSpace(parts[0])
+			for i := len(parts) - 1; i >= 0; i-- {
+				if ip := strings.TrimSpace(parts[i]); ip != "" {
+					return ip
+				}
+			}
 		}
 	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)

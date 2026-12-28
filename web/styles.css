@@ -290,6 +290,10 @@ textarea:focus-visible {
   button:not(.secondary) {
     color: #121417;
   }
+
+  .skip-link {
+    color: #121417;
+  }
 }
 
 
