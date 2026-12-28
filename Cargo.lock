@@ -26,7 +26,7 @@ checksum = "95f35d5e320f07d2c0119da5394661991ec1044b79501ba52df3605b3da22b28"
 dependencies = [
  "age-core",
  "base64 0.23.1",
- "bech32 0.12.0",
+ "bech32",
  "chacha20poly1305",
  "cipher",
  "cookie-factory",
@@ -57,7 +57,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4fec8d9af92971545a2b51441bc3d88350efc5ef4b66ab09217fb6837f44c577"
 dependencies = [
  "base64ct",
- "bech32 0.12.0",
+ "bech32",
  "chacha20poly1305",
  "cookie-factory",
  "hkdf",
@@ -208,12 +208,6 @@ checksum = "ba62675e8242a4c4e806d12f11d136e626e6c8361d6b829310732241652a178a"
 dependencies = [
  "serde",
 ]
-
-[[package]]
-name = "bech32"
-version = "0.9.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d86b93f97252c47b41663388e6d155714a9d0c398b99f1005cbc5f978b29f445"
 
 [[package]]
 name = "bech32"
@@ -2045,7 +2039,7 @@ dependencies = [
  "argon2",
  "assert_cmd",
  "base64 0.23.1",
- "bech32 0.9.1",
+ "bech32",
  "clap",
  "clap_complete",
  "ed25519-dalek",
