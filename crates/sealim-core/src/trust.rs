@@ -27,7 +27,7 @@ pub struct TrustStore {
 
 impl TrustStore {
     pub fn from_file_json(json: &str) -> Result<Self, TrustError> {
-        let file: TrustFile<'_> = serde_json::from_str(json).map_err(|_| TrustError::Format)?;
+        let file: TrustFile = serde_json::from_str(json).map_err(|_| TrustError::Format)?;
         if file.format != "sealim-trust" {
             return Err(TrustError::Format);
         }
@@ -37,22 +37,22 @@ impl TrustStore {
 
         let mut by_key_id = HashMap::new();
         for issuer in file.issuers {
-            let pk_bytes = decode_b64_32(issuer.public_key)?;
+            let pk_bytes = decode_b64_32(&issuer.public_key)?;
             let verifying_key = load_verifying_key(&pk_bytes)?;
 
             let computed = key_id(&verifying_key);
-            let declared = parse_key_id_hex(issuer.key_id)?;
+            let declared = parse_key_id_hex(&issuer.key_id)?;
             if computed != declared {
                 return Err(TrustError::KeyIdMismatch);
             }
 
-            let valid_from = parse_rfc3339_secs(issuer.valid_from)?;
+            let valid_from = parse_rfc3339_secs(&issuer.valid_from)?;
             let valid_until = match &issuer.valid_until {
                 None => None,
                 Some(s) => Some(parse_rfc3339_secs(s)?),
             };
 
-            let registry_url = issuer.registry_url.map(|s| s.to_string());
+            let registry_url = issuer.registry_url;
             let registry_public_key = match (&registry_url, &issuer.registry_public_key) {
                 (Some(_), Some(b64)) => Some(load_verifying_key(&decode_b64_32(b64)?)?),
                 (Some(_), None) => return Err(TrustError::MissingRegistryKey),
@@ -67,7 +67,7 @@ impl TrustStore {
             by_key_id.insert(
                 declared,
                 IssuerEntry {
-                    name: issuer.name.to_string(),
+                    name: issuer.name,
                     key_id: declared,
                     verifying_key,
                     valid_from,
@@ -91,23 +91,23 @@ impl TrustStore {
 }
 
 #[derive(Debug, Deserialize)]
-struct TrustFile<'a> {
-    format: &'a str,
+struct TrustFile {
+    format: String,
     version: u32,
     #[allow(dead_code)]
-    updated_at: &'a str,
-    issuers: Vec<TrustIssuer<'a>>,
+    updated_at: String,
+    issuers: Vec<TrustIssuer>,
 }
 
 #[derive(Debug, Deserialize)]
-struct TrustIssuer<'a> {
-    name: &'a str,
-    key_id: &'a str,
-    public_key: &'a str,
-    valid_from: &'a str,
-    valid_until: Option<&'a str>,
-    registry_url: Option<&'a str>,
-    registry_public_key: Option<&'a str>,
+struct TrustIssuer {
+    name: String,
+    key_id: String,
+    public_key: String,
+    valid_from: String,
+    valid_until: Option<String>,
+    registry_url: Option<String>,
+    registry_public_key: Option<String>,
 }
 
 fn decode_b64_32(s: &str) -> Result<[u8; 32], TrustError> {
@@ -195,5 +195,31 @@ mod tests {
             TrustStore::from_file_json(&json),
             Err(TrustError::KeyIdMismatch)
         ));
+    }
+
+    #[test]
+    fn parses_issuer_name_with_json_escapes() {
+        let sk = test_signing_key_for_tests();
+        let vk = sk.verifying_key();
+        let kid = key_id(&vk);
+        let pk_b64 = URL_SAFE_NO_PAD.encode(vk.as_bytes());
+        let key_id_hex = hex::encode(kid);
+        let json = format!(
+            r#"{{
+  "format": "sealim-trust",
+  "version": 1,
+  "updated_at": "2026-01-01T00:00:00Z",
+  "issuers": [{{
+    "name": "Uni \"Waghi\" caf\u00e9",
+    "key_id": "{key_id_hex}",
+    "public_key": "{pk_b64}",
+    "valid_from": "2020-01-01T00:00:00Z",
+    "valid_until": null
+  }}]
+}}"#
+        );
+        let store = TrustStore::from_file_json(&json).unwrap();
+        let entry = store.lookup(&kid).unwrap();
+        assert_eq!(entry.name, r#"Uni "Waghi" café"#);
     }
 }
